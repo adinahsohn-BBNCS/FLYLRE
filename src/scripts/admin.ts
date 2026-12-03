@@ -1,4 +1,13 @@
-import { canAccessAdminTab, resolveAdminRole, type AdminRole } from "../lib/admin-role";
+import {
+  ADMIN_SECTION_TABS,
+  accessSummary,
+  canAccessAdminTab,
+  firstAccessibleTab,
+  resolveAdminAccess,
+  sectionLabel,
+  type AdminAccess,
+  type AdminSectionTab,
+} from "../lib/admin-role";
 import { fromDatetimeLocalValue, formatNotamDateTime, toDatetimeLocalValue } from "../lib/datetime-local";
 import { autoReopenAt, isAirportNotamExpired, isAirportNotamLive, isAirportNotamScheduled } from "../lib/airport-notam";
 import { webmailReplyUrl } from "../lib/contact";
@@ -55,6 +64,22 @@ const messageHandledList = document.getElementById("message-handled-list");
 const messageHandledEmpty = document.getElementById("message-handled-empty");
 const messagesTab = document.getElementById("admin-tab-messages");
 
+const adminUsersList = document.getElementById("admin-users-list");
+const adminUsersEmpty = document.getElementById("admin-users-empty");
+const adminUsersForm = document.getElementById("admin-users-form") as HTMLFormElement | null;
+const adminUsersSubmit = document.getElementById("admin-users-submit") as HTMLButtonElement | null;
+
+type ManagedAdminUser = {
+  id: string;
+  email: string;
+  role: "full" | "custom";
+  tabs: AdminSectionTab[];
+  created_at: string;
+};
+
+let currentAdminUserId: string | null = null;
+let currentAdminAccess: AdminAccess = { role: "full", tabs: [...ADMIN_SECTION_TABS] };
+
 const tabButtons = document.querySelectorAll<HTMLButtonElement>(".admin-tab");
 const panels = {
   pilots: document.getElementById("admin-panel-pilots"),
@@ -62,9 +87,8 @@ const panels = {
   flyouts: document.getElementById("admin-panel-flyouts"),
   notams: document.getElementById("admin-panel-notams"),
   messages: document.getElementById("admin-panel-messages"),
+  users: document.getElementById("admin-panel-users"),
 };
-
-let currentAdminRole: AdminRole = "full";
 
 function showMessage(message: string) {
   if (!reviewMessage) return;
@@ -100,22 +124,22 @@ function formatEventDate(dateStr: string) {
   });
 }
 
-type AdminTab = "pilots" | "events" | "flyouts" | "notams" | "messages";
+type AdminTab = "pilots" | "events" | "flyouts" | "notams" | "messages" | "users";
 
-function applyAdminRoleUI(role: AdminRole) {
-  currentAdminRole = role;
+function applyAdminAccessUI(access: AdminAccess) {
+  currentAdminAccess = access;
 
   tabButtons.forEach((button) => {
     const tab = button.dataset.tab ?? "";
-    button.hidden = !canAccessAdminTab(role, tab);
+    button.hidden = !canAccessAdminTab(access, tab);
   });
 
-  if (cameraSection) cameraSection.hidden = role !== "full";
+  if (cameraSection) cameraSection.hidden = access.role !== "full";
 }
 
 function setActiveTab(tab: AdminTab) {
-  if (!canAccessAdminTab(currentAdminRole, tab)) {
-    tab = "notams";
+  if (!canAccessAdminTab(currentAdminAccess, tab)) {
+    tab = firstAccessibleTab(currentAdminAccess);
   }
 
   tabButtons.forEach((button) => {
@@ -129,23 +153,26 @@ function setActiveTab(tab: AdminTab) {
   if (panels.flyouts) panels.flyouts.hidden = tab !== "flyouts";
   if (panels.notams) panels.notams.hidden = tab !== "notams";
   if (panels.messages) panels.messages.hidden = tab !== "messages";
+  if (panels.users) panels.users.hidden = tab !== "users";
 
   history.replaceState(null, "", tab === "notams" ? "/admin/" : `/admin/#${tab}`);
 }
 
 function readTabFromHash(): AdminTab {
-  if (currentAdminRole === "notams") return "notams";
   if (window.location.hash === "#pilots") return "pilots";
   if (window.location.hash === "#events") return "events";
   if (window.location.hash === "#flyouts") return "flyouts";
   if (window.location.hash === "#messages") return "messages";
-  return "notams";
+  if (window.location.hash === "#users") return "users";
+  if (window.location.hash === "#notams") return "notams";
+  return firstAccessibleTab(currentAdminAccess);
 }
 
-async function resolveSessionAdminRole() {
+async function resolveSessionAdminAccess() {
   const supabase = getSupabase();
   const { data } = await supabase.auth.getSession();
-  return resolveAdminRole(data.session?.user);
+  currentAdminUserId = data.session?.user?.id ?? null;
+  return resolveAdminAccess(data.session?.user);
 }
 
 function renderPilotPending(submission: PilotSubmission) {
@@ -875,28 +902,128 @@ async function deleteContactMessage(id: string) {
   if (error) throw error;
 }
 
+async function invokeAdminUsers<T>(body: Record<string, unknown>): Promise<T> {
+  const supabase = getSupabase();
+  const { data, error } = await supabase.functions.invoke("admin-users", { body });
+  if (error) {
+    let detail = error.message;
+    const context = (error as { context?: Response }).context;
+    if (context) {
+      try {
+        const payload = (await context.json()) as { error?: string };
+        if (payload?.error) detail = payload.error;
+      } catch {
+        /* keep default message */
+      }
+    }
+    throw new Error(detail);
+  }
+  if (data && typeof data === "object" && "error" in data && (data as { error?: string }).error) {
+    throw new Error(String((data as { error: string }).error));
+  }
+  return data as T;
+}
+
+function readAccessFromContainer(container: ParentNode): AdminAccess | null {
+  const full = container.querySelector<HTMLInputElement>('input[data-access-full="1"]');
+  if (full?.checked) return { role: "full", tabs: [...ADMIN_SECTION_TABS] };
+  const tabs = ADMIN_SECTION_TABS.filter((tab) => {
+    const box = container.querySelector<HTMLInputElement>(`input[data-access-tab="${tab}"]`);
+    return Boolean(box?.checked);
+  });
+  if (tabs.length === 0) return null;
+  return { role: "custom", tabs };
+}
+
+function renderAccessControls(userId: string | "new", access: AdminAccess, disabled: boolean) {
+  const fullChecked = access.role === "full";
+  const sectionBoxes = ADMIN_SECTION_TABS.map((tab) => {
+    const checked = fullChecked || access.tabs.includes(tab);
+    return `<label class="form-checkbox-label admin-access-option">
+      <input type="checkbox" data-access-tab="${tab}" data-access-for="${escapeHtml(userId)}"${checked ? " checked" : ""}${disabled || fullChecked ? " disabled" : ""} />
+      ${escapeHtml(sectionLabel(tab))}
+    </label>`;
+  }).join("");
+
+  return `
+    <div class="admin-access-controls" data-access-group="${escapeHtml(userId)}">
+      <label class="form-checkbox-label admin-access-option">
+        <input type="checkbox" data-access-full="1" data-access-for="${escapeHtml(userId)}"${fullChecked ? " checked" : ""}${disabled ? " disabled" : ""} />
+        Full admin (all sections + manage users)
+      </label>
+      <div class="admin-access-sections">${sectionBoxes}</div>
+      ${disabled ? `<p class="admin-muted">Your account (cannot edit here)</p>` : ""}
+    </div>
+  `;
+}
+
+function renderAdminUser(user: ManagedAdminUser) {
+  const isSelf = user.id === currentAdminUserId;
+  const access: AdminAccess = { role: user.role, tabs: user.tabs };
+  const deleteBtn = isSelf
+    ? ""
+    : `<button type="button" class="admin-reject" data-user-action="delete" data-user-id="${escapeHtml(user.id)}">Delete</button>`;
+  const saveBtn = isSelf
+    ? ""
+    : `<button type="button" class="form-submit" data-user-action="save" data-user-id="${escapeHtml(user.id)}">Save access</button>`;
+
+  return `
+    <article class="admin-card" data-user-id="${escapeHtml(user.id)}">
+      <div class="admin-card-header">
+        <h3>${escapeHtml(user.email)}</h3>
+        <time>${formatDate(user.created_at)}</time>
+      </div>
+      <p class="admin-meta"><strong>Access:</strong> ${escapeHtml(accessSummary(access))}</p>
+      ${renderAccessControls(user.id, access, isSelf)}
+      <div class="admin-actions admin-user-actions">
+        ${saveBtn}
+        ${deleteBtn}
+      </div>
+    </article>
+  `;
+}
+
+async function loadAdminUsers() {
+  if (!adminUsersList) return;
+  try {
+    const result = await invokeAdminUsers<{ users: ManagedAdminUser[] }>({ action: "list" });
+    const users = result.users ?? [];
+    adminUsersList.innerHTML = users.map(renderAdminUser).join("");
+    if (adminUsersEmpty) adminUsersEmpty.hidden = users.length > 0;
+  } catch (err) {
+    adminUsersList.innerHTML = "";
+    if (adminUsersEmpty) {
+      adminUsersEmpty.hidden = false;
+      adminUsersEmpty.textContent =
+        err instanceof Error
+          ? err.message
+          : "Could not load users. Deploy the admin-users Edge Function, then reload.";
+    }
+  }
+}
+
 async function showDashboard() {
   if (loginSection) loginSection.hidden = true;
   if (dashboard) dashboard.hidden = false;
 
-  const role = await resolveSessionAdminRole();
-  applyAdminRoleUI(role);
+  const access = await resolveSessionAdminAccess();
+  applyAdminAccessUI(access);
   setActiveTab(readTabFromHash());
 
-  const loads = [loadAirportNotam()];
-  if (role === "full") {
-    loads.push(
-      loadRunwayCamera(),
-      loadContactMessages(),
-      loadPilotPending(),
-      loadPilotLive(),
-      loadEventPending(),
-      loadEventRsvpPending(),
-      loadEventPhotoPending(),
-      loadEventLive(),
-      loadFlyoutPending(),
-      loadFlyoutLive(),
-    );
+  const loads: Promise<unknown>[] = [];
+  if (canAccessAdminTab(access, "notams")) loads.push(loadAirportNotam());
+  if (access.role === "full") {
+    loads.push(loadRunwayCamera(), loadAdminUsers());
+  }
+  if (canAccessAdminTab(access, "messages")) loads.push(loadContactMessages());
+  if (canAccessAdminTab(access, "pilots")) {
+    loads.push(loadPilotPending(), loadPilotLive());
+  }
+  if (canAccessAdminTab(access, "events")) {
+    loads.push(loadEventPending(), loadEventRsvpPending(), loadEventPhotoPending(), loadEventLive());
+  }
+  if (canAccessAdminTab(access, "flyouts")) {
+    loads.push(loadFlyoutPending(), loadFlyoutLive());
   }
 
   await Promise.all(loads);
@@ -905,7 +1032,7 @@ async function showDashboard() {
 async function showLoginPanel() {
   if (loginSection) loginSection.hidden = false;
   if (dashboard) dashboard.hidden = true;
-  currentAdminRole = "full";
+  currentAdminAccess = { role: "full", tabs: [...ADMIN_SECTION_TABS] };
   tabButtons.forEach((button) => {
     button.hidden = false;
   });
@@ -959,7 +1086,7 @@ async function updateFlyoutStatus(id: string, status: "approved" | "rejected") {
 tabButtons.forEach((button) => {
   button.addEventListener("click", () => {
     const tab = button.dataset.tab as AdminTab | undefined;
-    if (tab && canAccessAdminTab(currentAdminRole, tab)) setActiveTab(tab);
+    if (tab && canAccessAdminTab(currentAdminAccess, tab)) setActiveTab(tab);
   });
 });
 
@@ -1056,6 +1183,115 @@ document.addEventListener("click", async (event) => {
     showMessage(status === "handled" ? "Message marked handled." : "Message moved back to new.");
   } catch (err) {
     showMessage(err instanceof Error ? err.message : "Update failed. Please try again.");
+    button.disabled = false;
+  }
+});
+
+function syncAccessCheckboxUi(group: HTMLElement) {
+  const full = group.querySelector<HTMLInputElement>('input[data-access-full="1"]');
+  const sectionBoxes = group.querySelectorAll<HTMLInputElement>("input[data-access-tab]");
+  const fullOn = Boolean(full?.checked);
+  sectionBoxes.forEach((box) => {
+    if (fullOn) box.checked = true;
+    box.disabled = fullOn || Boolean(full?.disabled);
+  });
+}
+
+if (adminUsersForm) {
+  const newAccessHost = document.getElementById("admin-users-access");
+  if (newAccessHost && !newAccessHost.dataset.ready) {
+    newAccessHost.dataset.ready = "1";
+    newAccessHost.innerHTML = renderAccessControls("new", { role: "full", tabs: [...ADMIN_SECTION_TABS] }, false);
+  }
+
+  adminUsersForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const data = new FormData(adminUsersForm);
+    const email = String(data.get("email") ?? "").trim();
+    const password = String(data.get("password") ?? "");
+    const accessHost = document.getElementById("admin-users-access");
+    const access = accessHost ? readAccessFromContainer(accessHost) : null;
+    if (!access) {
+      showMessage("Pick Full admin or at least one section.");
+      return;
+    }
+
+    if (adminUsersSubmit) {
+      adminUsersSubmit.disabled = true;
+      adminUsersSubmit.textContent = "Adding…";
+    }
+
+    try {
+      await invokeAdminUsers({
+        action: "create",
+        email,
+        password,
+        role: access.role,
+        tabs: access.tabs,
+      });
+      adminUsersForm.reset();
+      if (accessHost) {
+        accessHost.innerHTML = renderAccessControls("new", { role: "full", tabs: [...ADMIN_SECTION_TABS] }, false);
+      }
+      await loadAdminUsers();
+      showMessage(`Added ${email} (${accessSummary(access)}).`);
+    } catch (err) {
+      showMessage(err instanceof Error ? err.message : "Could not add admin.");
+    } finally {
+      if (adminUsersSubmit) {
+        adminUsersSubmit.disabled = false;
+        adminUsersSubmit.textContent = "Add admin";
+      }
+    }
+  });
+}
+
+document.addEventListener("change", (event) => {
+  const input = event.target as HTMLInputElement | null;
+  if (!input?.matches("input[data-access-full], input[data-access-tab]")) return;
+  const group = input.closest<HTMLElement>("[data-access-group]");
+  if (!group) return;
+  if (input.matches("input[data-access-full]")) syncAccessCheckboxUi(group);
+});
+
+document.addEventListener("click", async (event) => {
+  const button = (event.target as HTMLElement).closest("button[data-user-action]") as HTMLButtonElement | null;
+  if (!button) return;
+
+  const action = button.dataset.userAction;
+  const id = button.dataset.userId;
+  if (!id || !action) return;
+
+  if (action === "save") {
+    const card = button.closest<HTMLElement>("[data-user-id]");
+    const group = card?.querySelector<HTMLElement>("[data-access-group]");
+    const access = group ? readAccessFromContainer(group) : null;
+    if (!access) {
+      showMessage("Pick Full admin or at least one section.");
+      return;
+    }
+    button.disabled = true;
+    try {
+      await invokeAdminUsers({ action: "setAccess", id, role: access.role, tabs: access.tabs });
+      await loadAdminUsers();
+      showMessage(`Access updated to ${accessSummary(access)}.`);
+    } catch (err) {
+      showMessage(err instanceof Error ? err.message : "Could not update access.");
+      button.disabled = false;
+    }
+    return;
+  }
+
+  if (action !== "delete") return;
+  if (!confirm("Permanently delete this admin account? They will no longer be able to sign in.")) return;
+
+  button.disabled = true;
+  try {
+    await invokeAdminUsers({ action: "delete", id });
+    await loadAdminUsers();
+    showMessage("Admin account deleted.");
+  } catch (err) {
+    showMessage(err instanceof Error ? err.message : "Could not delete admin.");
     button.disabled = false;
   }
 });

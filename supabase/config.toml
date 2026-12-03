@@ -1,0 +1,4 @@
+# Minimal config for Edge Functions. Project is linked at deploy time.
+
+[functions.admin-users]
+verify_jwt = true

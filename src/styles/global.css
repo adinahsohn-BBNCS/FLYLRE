@@ -1513,6 +1513,33 @@ li {
   gap: 0.75rem;
 }
 
+.admin-user-actions {
+  align-items: center;
+}
+
+.admin-access-heading {
+  display: block;
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+
+.admin-access-controls {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.admin-access-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1.25rem;
+  padding-left: 0.25rem;
+}
+
+.admin-access-option {
+  margin: 0;
+}
+
 .admin-reject {
   padding: 0.75rem 1.5rem;
   font-family: var(--font-sans);

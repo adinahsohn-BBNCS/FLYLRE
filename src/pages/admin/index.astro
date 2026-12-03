@@ -100,6 +100,17 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
         >
           Messages
         </button>
+        <button
+          type="button"
+          class="admin-tab"
+          role="tab"
+          id="admin-tab-users"
+          aria-controls="admin-panel-users"
+          aria-selected="false"
+          data-tab="users"
+        >
+          Users
+        </button>
       </div>
 
       <div
@@ -260,6 +271,47 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
         <p class="admin-section-help">The 25 most recent handled messages.</p>
         <p id="message-handled-empty" class="pilot-placeholder" hidden>No handled messages yet.</p>
         <div id="message-handled-list" class="admin-list"></div>
+      </div>
+
+      <div
+        id="admin-panel-users"
+        class="admin-panel"
+        role="tabpanel"
+        aria-labelledby="admin-tab-users"
+        hidden
+      >
+        <h3 class="admin-section-title">Admin users</h3>
+        <p class="admin-section-help">
+          Assign Full admin (everything, including this Users tab), or pick sections:
+          Notams, Planes, Events, Fly-outs, Messages. You cannot change or delete your own account
+          here.
+        </p>
+        <p id="admin-users-empty" class="pilot-placeholder" hidden>No admin users found.</p>
+        <div id="admin-users-list" class="admin-list"></div>
+
+        <h3 class="admin-section-title">Add admin</h3>
+        <form id="admin-users-form" class="pilot-form admin-login-form">
+          <div class="form-field">
+            <label for="admin-user-email">Email</label>
+            <input id="admin-user-email" name="email" type="email" required autocomplete="off" />
+          </div>
+          <div class="form-field">
+            <label for="admin-user-password">Temporary password</label>
+            <input
+              id="admin-user-password"
+              name="password"
+              type="password"
+              required
+              minlength="8"
+              autocomplete="new-password"
+            />
+          </div>
+          <div class="form-field">
+            <span class="admin-access-heading">Access</span>
+            <div id="admin-users-access"></div>
+          </div>
+          <button type="submit" class="form-submit" id="admin-users-submit">Add admin</button>
+        </form>
       </div>
     </section>
   </div>

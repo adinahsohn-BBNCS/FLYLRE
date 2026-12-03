@@ -20,10 +20,16 @@ Submissions are saved in [Supabase](https://supabase.com). You approve or reject
 
 1. Open your project → **SQL Editor** → paste and run `supabase/schema.sql`
 2. **Authentication → Providers** → enable **Email**
-3. **Authentication → Users → Add user** — create your admin login (email + password)
+3. **Authentication → Users → Add user** — create your first full admin login (email + password)
 4. Copy `.env.example` to `.env` and set:
    - `PUBLIC_SUPABASE_URL`
    - `PUBLIC_SUPABASE_ANON_KEY` (publishable key only — never the secret key)
+5. Deploy the admin-users Edge Function once (needed for **Admin → Users**):
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref YOUR_PROJECT_REF
+   npx supabase functions deploy admin-users
+   ```
 
 ### Daily use
 
@@ -32,6 +38,8 @@ Submissions are saved in [Supabase](https://supabase.com). You approve or reject
 | Residents submit profiles | `/meet-the-planes/` |
 | Anyone submits an event | `/events/` |
 | You manage both | `/admin/` |
+| Full admins manage logins & per-section access (Notams, Planes, Events, Fly-outs, Messages) | `/admin/#users` |
+| After changing section permissions in SQL or Users tab, run `supabase/admin-permissions.sql` once | Supabase SQL Editor |
 
 **Approve** publishes the profile on Meet the Planes immediately. **Reject** removes it from the pending queue. The **Live on Meet the Planes** section lets you edit approved profiles or remove them from the public page.
 
