@@ -1,0 +1,23 @@
+---
+description: Fly LRE project scope — keep separate from BBNCS
+alwaysApply: true
+---
+
+# Fly LRE only (not BBNCS)
+
+This workspace is **Fly LRE** — flylre.com. Do not mix it with BBNCS.
+
+| | Fly LRE (this project) | BBNCS (separate) |
+|---|---|---|
+| Folder | `C:\Users\Adi\Projects\FLYLRE` | `C:\Users\Adi\Projects\BBNCS` |
+| Live site | https://www.flylre.com | https://bbncs.com |
+| GitHub | https://github.com/adinahsohn-BBNCS/FLYLRE | https://github.com/adinahsohn-BBNCS/BBNCS |
+| Dev port | 4321 | 4322 |
+| Deploy | `npm run deploy` → flylre.com SFTP | `npm run deploy` → bbncs.com FTPS |
+
+## Rules
+
+- Use **this repo’s** `.env.deploy`, scripts, and credentials only — never BBNCS’s.
+- Never copy deploy config, env files, or site copy between the two projects unless the user explicitly asks.
+- `npm run deploy` updates **flylre.com only** — not GitHub. Offer commit/push after major work; only commit when the user asks.
+- Never commit `.env`, `.env.deploy`, or personal files.
