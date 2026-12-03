@@ -823,6 +823,7 @@ function renderContactMessage(msg: ContactMessage) {
       <div class="admin-actions">
         <a class="admin-reject admin-reply" href="${escapeHtml(replyHref)}" target="_blank" rel="noopener">Reply</a>
         ${action}
+        <button type="button" class="admin-reject" data-message-action="delete">Delete</button>
       </div>
     </article>
   `;
@@ -866,6 +867,11 @@ async function updateContactMessageStatus(id: string, status: ContactMessage["st
     .from("contact_messages")
     .update({ status, handled_at: status === "handled" ? new Date().toISOString() : null })
     .eq("id", id);
+  if (error) throw error;
+}
+
+async function deleteContactMessage(id: string) {
+  const { error } = await getSupabase().from("contact_messages").delete().eq("id", id);
   if (error) throw error;
 }
 
@@ -1023,8 +1029,25 @@ document.addEventListener("click", async (event) => {
 
   const card = button.closest("[data-message-id]") as HTMLElement | null;
   const id = card?.dataset.messageId;
-  const status = button.dataset.messageAction as ContactMessage["status"] | undefined;
-  if (!id || !status) return;
+  const action = button.dataset.messageAction;
+  if (!id || !action) return;
+
+  if (action === "delete") {
+    if (!confirm("Permanently delete this message? This cannot be undone.")) return;
+    button.disabled = true;
+    try {
+      await deleteContactMessage(id);
+      await loadContactMessages();
+      showMessage("Message deleted.");
+    } catch (err) {
+      showMessage(err instanceof Error ? err.message : "Delete failed. Please try again.");
+      button.disabled = false;
+    }
+    return;
+  }
+
+  const status = action as ContactMessage["status"];
+  if (status !== "new" && status !== "handled") return;
 
   button.disabled = true;
   try {

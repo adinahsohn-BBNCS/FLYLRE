@@ -1,6 +1,6 @@
 -- Run in Supabase SQL Editor to store Contact page messages.
 -- The site saves each message here first (instant), then emails info@flylre.com in the background.
--- Full admins read and mark messages handled in Admin → Messages.
+-- Full admins read, mark handled, and delete messages in Admin → Messages.
 
 create or replace function public.is_full_admin()
 returns boolean
@@ -44,3 +44,8 @@ create policy "Admin can update contact messages"
   on public.contact_messages for update to authenticated
   using (public.is_full_admin())
   with check (public.is_full_admin() and status in ('new', 'handled'));
+
+drop policy if exists "Admin can delete contact messages" on public.contact_messages;
+create policy "Admin can delete contact messages"
+  on public.contact_messages for delete to authenticated
+  using (public.is_full_admin());
